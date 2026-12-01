@@ -1,7 +1,11 @@
 import type { PoolClient } from 'pg';
-import type { ParsedCourseRecord } from './parsers/parsed-course-record';
+interface CourseMatchInput {
+  courseNumber: string;
+  courseName: string;
+  sectionNumber: string | null;
+}
 
-export async function matchCourse(client: PoolClient, semesterId: number, record: ParsedCourseRecord) {
+export async function matchCourse(client: PoolClient, semesterId: number, record: CourseMatchInput) {
   const exact = await client.query<{ course_id: number; section_id: number | null }>(
     `SELECT c.course_id, s.section_id
      FROM courses c LEFT JOIN course_sections s

@@ -1,6 +1,7 @@
-import { Injectable, OnModuleDestroy, UnauthorizedException } from '@nestjs/common';
+import { DatabaseService } from '../database/database.service';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { Pool } from 'pg';
-import type { GradeRow, SemesterRow } from './grade-summary';
+import type { GradeRow, SemesterRow } from './grade.types';
 
 interface GradeSnapshot {
   studentDataVersion: number;
@@ -9,14 +10,10 @@ interface GradeSnapshot {
 }
 
 @Injectable()
-export class GradesStore implements OnModuleDestroy {
-  private readonly database = new Pool({ connectionString: process.env.DATABASE_URL });
+export class GradesStore  {
+  constructor(private readonly database: DatabaseService) {}
 
-  async onModuleDestroy() {
-    await this.database.end();
-  }
-
-  async read(userId: string, semesterId: string | null) {
+async read(userId: string, semesterId: string | null) {
     // One statement gives the records, selected semester and version the same snapshot.
     const result = await this.database.query<GradeSnapshot>(
       `SELECT u.student_data_version AS "studentDataVersion",

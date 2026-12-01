@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const { PGlite } = require('@electric-sql/pglite');
 const { NestFactory } = require('@nestjs/core');
 const { AppModule } = require('../dist/app.module');
-const { AuthStore, hash } = require('../dist/auth/store');
+const { AuthStore, hash } = require('../dist/auth/auth.store');
 const { ProfileStore } = require('../dist/profile/profile.store');
 const { currentAcademicTerm, graduationAfterEightSemesters } = require('../dist/common/academic-term');
 
@@ -35,7 +35,7 @@ test('profile onboarding persists for the authenticated account and validates up
 
   // PGlite exposes one connection. Hold a transaction connection until release.
   let available = Promise.resolve();
-  await profiles.database.end();
+  if (!profiles.database.ended) await profiles.database.end();
   profiles.database = {
     query,
     end: async () => {},

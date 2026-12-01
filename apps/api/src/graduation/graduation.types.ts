@@ -13,7 +13,7 @@ export interface Requirement {
   courses: { course_id: number; course_number: string; course_name: string }[];
   options: { exam_type: string; min_score: string | null; accepted_grade: string | null }[];
 }
-export interface OverviewInput {
+export interface GraduationInput {
   creditPolicy?: { max_liberal_credits: string; source_url: string } | null;
   profile: { department_id: number; department_name: string; admission_year: number;
     student_no: string | null; enrolled_semesters: number | null; academic_status: string | null;

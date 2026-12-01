@@ -1,6 +1,7 @@
 import type { AcademicTerm } from '../common/academic-term';
-import { categoryFor, selectedCategories, summarizeGradeTotals } from '../grades/grade-summary';
-import type { CourseRecord, OverviewInput, Requirement } from './overview.types';
+import { categoryFor, selectedCategories } from '../grades/grade-category';
+import { summarizeGradeTotals } from '../grades/grade-calculator';
+import type { CourseRecord, GraduationInput, Requirement } from './graduation.types';
 
 const round = (n: number) => Math.round(n * 100) / 100;
 const sum = (rows: CourseRecord[]) => round(rows.reduce((n, r) => n + Number(r.credits), 0));
@@ -33,7 +34,7 @@ function recognize(rows: CourseRecord[], cap: number) {
     liberalCredits: unknownCredits === 0 ? liberalCredits : null, excess: excessKnown ? excess : null };
 }
 
-function evaluate(rule: Requirement, input: OverviewInput, completed: CourseRecord[], projected: CourseRecord[], enrollment: CourseRecord[], unresolved: CourseRecord[], totals: { current: number | null; projected: number | null } | null) {
+function evaluate(rule: Requirement, input: GraduationInput, completed: CourseRecord[], projected: CourseRecord[], enrollment: CourseRecord[], unresolved: CourseRecord[], totals: { current: number | null; projected: number | null } | null) {
   let current: number | null = null;
   let future: number | null = null;
   let required: number | null = null;
@@ -102,7 +103,7 @@ function evaluate(rule: Requirement, input: OverviewInput, completed: CourseReco
   };
 }
 
-export function calculateOverview(input: OverviewInput, term: AcademicTerm) {
+export function calculateAcademicProgress(input: GraduationInput, term: AcademicTerm) {
   const completed: CourseRecord[] = [];
   const unresolved: CourseRecord[] = [];
   for (const row of input.records) {
