@@ -1,5 +1,6 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
+import { createDatabasePool } from '../common/database';
 import type { OverviewInput, CourseRecord, Requirement } from './overview.types';
 import type { AcademicTerm } from '../common/academic-term';
 
@@ -14,7 +15,7 @@ interface RoadmapCatalogRow {
 
 @Injectable()
 export class OverviewStore implements OnModuleDestroy {
-  private readonly database = new Pool({ connectionString: process.env.DATABASE_URL });
+  private readonly database = createDatabasePool();
   async onModuleDestroy() { await this.database.end(); }
 
   async calendar(term: AcademicTerm) {

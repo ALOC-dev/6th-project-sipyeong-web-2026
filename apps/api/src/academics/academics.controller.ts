@@ -8,6 +8,8 @@ import { AcademicsService } from './academics.service';
 import { parseSubmissionTerm } from './dto/submit-academics.dto';
 import type { AcademicUpload } from './academics.service';
 
+import { UploadCapacityInterceptor } from './upload-capacity.interceptor';
+
 const maxFileSize = 10 * 1024 * 1024;
 
 @Controller('academics')
@@ -24,7 +26,7 @@ export class AcademicsController {
   @Post('imports')
   @UseGuards(CsrfGuard)
   @Header('Cache-Control', 'private, no-store')
-  @UseInterceptors(FileFieldsInterceptor([
+  @UseInterceptors(UploadCapacityInterceptor, FileFieldsInterceptor([
     { name: 'grades', maxCount: 1 },
     { name: 'timetable', maxCount: 1 },
   ], { limits: { fileSize: maxFileSize + 1, files: 2, fields: 2, fieldSize: 32 } }))

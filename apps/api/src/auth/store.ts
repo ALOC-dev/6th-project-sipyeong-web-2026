@@ -1,13 +1,13 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { Pool } from 'pg';
+import { createDatabasePool } from '../common/database';
 
 export const secret = () => randomBytes(32).toString('base64url');
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 @Injectable()
 export class AuthStore implements OnModuleDestroy {
-  protected readonly database = new Pool({ connectionString: process.env.DATABASE_URL });
+  protected readonly database = createDatabasePool();
 
   async onModuleDestroy() {
     await this.database.end();

@@ -1,5 +1,6 @@
 import { Injectable, OnModuleDestroy, UnauthorizedException } from '@nestjs/common';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
+import { createDatabasePool } from '../common/database';
 import type { GradeRow, SemesterRow } from './grade-summary';
 
 interface GradeSnapshot {
@@ -10,7 +11,7 @@ interface GradeSnapshot {
 
 @Injectable()
 export class GradesStore implements OnModuleDestroy {
-  private readonly database = new Pool({ connectionString: process.env.DATABASE_URL });
+  private readonly database = createDatabasePool();
 
   async onModuleDestroy() {
     await this.database.end();

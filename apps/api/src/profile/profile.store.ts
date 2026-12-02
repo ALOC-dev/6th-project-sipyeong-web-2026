@@ -1,7 +1,8 @@
 import {
   ConflictException, Injectable, OnModuleDestroy, UnauthorizedException, UnprocessableEntityException,
 } from '@nestjs/common';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
+import { createDatabasePool } from '../common/database';
 import type { PoolClient } from 'pg';
 import { supportedDepartmentId } from './profile.dto';
 import type { ExpectedGraduation, LanguageScore, ProfilePatch } from './profile.dto';
@@ -28,7 +29,7 @@ interface Snapshot {
 
 @Injectable()
 export class ProfileStore implements OnModuleDestroy {
-  private readonly database = new Pool({ connectionString: process.env.DATABASE_URL });
+  private readonly database = createDatabasePool();
 
   async onModuleDestroy() {
     await this.database.end();
