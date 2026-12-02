@@ -26,3 +26,6 @@
 서비스 운영 주체, 책임자·연락처, 실제 호스팅/DB/로그/백업 사업자·리전·보유기간, 카카오 콘솔 동의항목, 미성년 이용정책, 처리 법적 근거. 실제 설정이 확정되기 전 운영용 방침 게시를 완료로 표시하지 않는다.
 
 근거: [개인정보 보호법 제15조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1034516255), [2026 개인정보 처리방침 작성지침](https://www.privacy.go.kr/front/bbs/bbsView.do?bbsNo=BBSMSTR_000000000049&bbscttNo=20885), [카카오 로그인 동의항목 설정](https://developers.kakao.com/docs/ko/kakaologin/prerequisite).
+
+## 후속 구현 반영
+이 표는 최초 점검 결과다. 이후 파일명 고정·source_row 허용목록·014 기존 메타데이터 정리, 삭제 API·만료 정리 스크립트를 구현했다. 현재 동작과 미완료 항목은 original-document-verification.md 및 retention-and-deletion.md를 따른다. 브라우저 정리·정리 작업 배포·카카오 서버 unlink는 아직 후속 작업이다.
