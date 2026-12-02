@@ -9,7 +9,8 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node --env-file-if-exists=.env dist/main.js",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test test/*.test.cjs"
+    "test": "npm run build && node --test test/*.test.cjs",
+    "privacy:cleanup": "node --env-file-if-exists=.env scripts/cleanup-personal-data.cjs"
   },
   "dependencies": {
     "@nestjs/common": "^11",

@@ -1,5 +1,5 @@
 import { rollbackClient } from '../common/transaction';
-import { Injectable, OnModuleDestroy, UnprocessableEntityException } from '@nestjs/common';
+import { ConflictException, Injectable, OnModuleDestroy, UnauthorizedException, UnprocessableEntityException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { createDatabasePool } from '../common/database';
@@ -39,7 +39,14 @@ export class AcademicsStore implements OnModuleDestroy {
     return Object.fromEntries(rows.map(({ kind, name, appliedAt }) => [kind, { name: academicFileName(name), appliedAt }]));
   }
 
-  async save(userId: string, documents: AcademicDocument[]) {
+  async uploadVersion(userId: string): Promise<number> {
+    const { rows } = await this.database.query<{ version: number }>(
+      'SELECT student_data_version AS version FROM app_users WHERE id = $1', [userId]);
+    if (!rows.length) throw new UnauthorizedException('로그인이 필요합니다.');
+    return rows[0].version;
+  }
+
+  async save(userId: string, documents: AcademicDocument[], expectedVersion?: number) {
     const batchId = randomUUID();
     const client = await this.database.connect();
     let connectionError: Error | undefined;
@@ -49,7 +56,12 @@ export class AcademicsStore implements OnModuleDestroy {
     try {
       await client.query('BEGIN');
       // Serialize concurrent imports for this account, including snapshot replacement.
-      await client.query('SELECT id FROM app_users WHERE id = $1 FOR UPDATE', [userId]);
+      const user = await client.query<{ version: number }>(
+        'SELECT student_data_version AS version FROM app_users WHERE id = $1 FOR UPDATE', [userId]);
+      if (!user.rows.length) throw new UnauthorizedException('로그인이 필요합니다.');
+      if (expectedVersion !== undefined && user.rows[0].version !== expectedVersion) {
+        throw new ConflictException({ code: 'ACADEMIC_DATA_CHANGED', message: '학생 정보가 변경되거나 삭제되었습니다. 다시 확인해 주세요.' });
+      }
       for (const document of documents) {
         const validationSummary = buildValidationSummary(document.type, document.records);
         const result = await client.query<{ import_id: string }>(

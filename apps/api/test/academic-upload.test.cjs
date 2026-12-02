@@ -59,7 +59,7 @@ test('service parses only supplied documents and saves a combined upload atomica
   const excelParser = t.mock.method(transcript, 'parseTranscript', async () => [record]);
   const pdfParser = t.mock.method(enrollment, 'parseEnrollmentDocument', async () => ({ records: [record], displayName: '김민복' }));
   const batches = [];
-  const service = new AcademicsService({ save: async (user, docs) => { batches.push(docs); return {}; } });
+  const service = new AcademicsService({ uploadVersion: async () => 0, save: async (user, docs) => { batches.push(docs); return {}; } });
   const file = { originalname: 'test', buffer: Buffer.from('test') };
 
   await service.submit('user', file);
@@ -106,7 +106,7 @@ test('a failed parser waits for the other parser and never stores partial result
   let saved = false;
   t.mock.method(transcript, 'parseTranscript', async () => { throw new Error('bad file'); });
   t.mock.method(enrollment, 'parseEnrollmentDocument', () => new Promise(resolve => { finish = resolve; }));
-  const service = new AcademicsService({ save: async () => { saved = true; } });
+  const service = new AcademicsService({ uploadVersion: async () => 0, save: async () => { saved = true; } });
   const file = { originalname: 'fixture', buffer: Buffer.from('fixture') };
   let settled = false;
   const pending = service.submit('user', file, file).finally(() => { settled = true; });
@@ -121,7 +121,7 @@ test('a failed parser waits for the other parser and never stores partial result
 test('empty and invalid numeric parser output never reaches storage', async (t) => {
   let records = [];
   t.mock.method(transcript, 'parseTranscript', async () => records);
-  const service = new AcademicsService({ save: async () => assert.fail('invalid data saved') });
+  const service = new AcademicsService({ uploadVersion: async () => 0, save: async () => assert.fail('invalid data saved') });
   for (const credits of [undefined, NaN, Infinity, -1, 3.14]) {
     records = [{ year: 2026, termCode: '20', courseNumber: '001', credits, gradePoint: null }];
     await assert.rejects(service.submit('user', { originalname: 'fixture', buffer: Buffer.from('x') }));

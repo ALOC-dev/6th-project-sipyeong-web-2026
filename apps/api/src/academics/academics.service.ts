@@ -23,6 +23,7 @@ export class AcademicsService {
 
   async submit(userId: string, grades?: AcademicUpload, timetable?: AcademicUpload, term?: AcademicTerm) {
     if (!grades && !timetable) throw new BadRequestException('업로드할 파일이 없습니다.');
+    const version = await this.store.uploadVersion(userId);
     let displayName: string | null = null;
     const results = await Promise.allSettled([
       grades ? this.parse('성적표 XLSX', () => parseTranscript(grades.buffer)) : Promise.resolve([]),
@@ -40,7 +41,7 @@ export class AcademicsService {
     const documents = [];
     if (timetable) documents.push({ ...this.document(timetable, 'enrollment_confirmation', enrollment), displayName });
     if (grades) documents.push(this.document(grades, 'transcript', transcript));
-    return this.store.save(userId, documents);
+    return this.store.save(userId, documents, version);
   }
 
   private async parse(document: string, parser: () => Promise<ParsedCourseRecord[]>) {
