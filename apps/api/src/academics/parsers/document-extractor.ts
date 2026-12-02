@@ -22,21 +22,33 @@ export function extractTables(file: Buffer, format: 'xlsx' | 'pdf'): Promise<Doc
     ], { windowsHide: true, timeout: 30000 });
     const chunks: Buffer[] = [];
     let size = 0;
+    let failure: Error | undefined;
     child.stdout.on('data', (chunk: Buffer) => {
+      if (failure) return;
       size += chunk.length;
       if (size > 8 * 1024 * 1024) {
+        failure = new Error('문서 추출 결과가 너무 큽니다.');
         child.kill();
-        reject(new Error('문서 추출 결과가 너무 큽니다.'));
         return;
       }
       chunks.push(chunk);
     });
     child.stderr.resume();
     child.stdin.on('error', (error: NodeJS.ErrnoException) => {
-      if (error.code !== 'EPIPE') reject(error);
+      if (error.code !== 'EPIPE') {
+        failure ??= new Error('문서 추출기에 파일을 전달하지 못했습니다.');
+        child.kill();
+      }
     });
-    child.on('error', () => reject(new DocumentExtractorUnavailable('문서 추출용 Python을 실행할 수 없습니다.')));
+    child.on('error', () => {
+      failure ??= new DocumentExtractorUnavailable('문서 추출용 Python을 실행할 수 없습니다.');
+    });
     child.on('close', (code, signal) => {
+      // Keep the upload capacity slot until the subprocess and its pipes close.
+      if (failure) {
+        reject(failure);
+        return;
+      }
       if (code === 3) {
         reject(new DocumentExtractorUnavailable('문서 추출용 Python 의존성이 설치되지 않았습니다.'));
         return;
