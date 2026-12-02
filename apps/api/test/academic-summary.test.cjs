@@ -21,11 +21,16 @@ test('imports preserve validity and summaries across upload and reupload', async
     year: 2026, termCode: '20', courseNumber: '01964', courseName: '과목',
     sectionNumber: null, category: '교양필수', credits: 3, grade: 'A', gradePoint: 4,
     status: 'completed', gradeValid: false, retake: true, retakeReference: null,
-    source: { documentType: 'transcript', row: 2 },
+    source: { documentType: 'transcript', row: 2, sheet: 'PRIVATE-STUDENT-SHEET' },
   };
   const doc = (type, record) => ({ type, name: 'test', hash: 'a'.repeat(64), records: [record] });
   const first = await store.save(user, [doc('transcript', row)]);
   assert.equal(first.imports[0].validationSummary.courses[0].effectiveGradeValid, false);
+  const metadata = (await database.query('SELECT source_row FROM student_course_records')).rows[0].source_row;
+  assert.ok(!metadata.includes('PRIVATE-STUDENT-SHEET'));
+  assert.deepEqual(JSON.parse(metadata), { documentType: 'transcript', row: 2 });
+  assert.equal((await database.query('SELECT file_name FROM academic_imports')).rows[0].file_name, 'transcript.xlsx');
+
   assert.equal((await database.query('SELECT grade_valid FROM student_course_records')).rows[0].grade_valid, false);
 
   await store.save(user, [doc('transcript', { ...row, gradeValid: null })]);
@@ -51,11 +56,11 @@ test('imports preserve validity and summaries across upload and reupload', async
   await database.query("UPDATE academic_imports SET committed_at = '2026-11-01T00:00:00Z' WHERE status = 'committed'");
   await store.save(secondUser, [{ ...doc('transcript', row), name: 'another-account.xlsx' }]);
   const latest = await store.latestImports(user);
-  assert.equal(latest.grades.name, '과목별 성적 목록.xlsx');
-  assert.equal(latest.timetable.name, 'test');
+  assert.equal(latest.grades.name, 'transcript.xlsx');
+  assert.equal(latest.timetable.name, 'enrollment-confirmation.pdf');
   assert.equal(new Date(latest.grades.appliedAt).toISOString(), '2026-11-01T00:00:00.000Z');
   assert.deepEqual(Object.keys(await store.latestImports(secondUser)), ['grades']);
-  assert.equal((await store.latestImports(secondUser)).grades.name, 'another-account.xlsx');
+  assert.equal((await store.latestImports(secondUser)).grades.name, 'transcript.xlsx');
 });
 
 test('a full transcript replaces omitted courses and semesters without removing enrollment or another account', async (t) => {

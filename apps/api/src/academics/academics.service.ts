@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { AcademicsStore } from './academics.store';
-import { academicFileName } from './academic-file-name';
 import { parseTranscript } from './parsers/transcript.parser';
 import { parseEnrollmentDocument } from './parsers/enrollment-confirmation.parser';
 import { DocumentExtractorUnavailable } from './parsers/document-extractor';
@@ -69,6 +68,7 @@ export class AcademicsService {
   }
 
   private document(file: AcademicUpload, type: ParsedCourseRecord['source']['documentType'], records: ParsedCourseRecord[]) {
-    return { type, name: academicFileName(file.originalname), hash: createHash('sha256').update(file.buffer).digest('hex'), records };
+    return { type, name: type === 'transcript' ? 'transcript.xlsx' : 'enrollment-confirmation.pdf',
+      hash: createHash('sha256').update(file.buffer).digest('hex'), records };
   }
 }

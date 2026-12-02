@@ -74,7 +74,7 @@ test('service parses only supplied documents and saves a combined upload atomica
     { ...file, originalname: 'café.pdf' }, { year: 2025, termCode: '10' });
   assert.deepEqual(pdfParser.mock.calls[1].arguments[1], { year: 2025, termCode: '10' });
   assert.deepEqual(batches[2].map(doc => doc.type), ['enrollment_confirmation', 'transcript']);
-  assert.deepEqual(batches[2].map(doc => doc.name), ['café.pdf', '성적표.xlsx']);
+  assert.deepEqual(batches[2].map(doc => doc.name), ['enrollment-confirmation.pdf', 'transcript.xlsx']);
   await assert.rejects(service.submit('user'));
 
   excelParser.mock.mockImplementation(async () => { throw new Error('invalid'); });

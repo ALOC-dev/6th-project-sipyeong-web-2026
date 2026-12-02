@@ -31,7 +31,7 @@ export class AcademicsStore implements OnModuleDestroy {
     }>(`
       SELECT DISTINCT ON (document_type)
         CASE WHEN document_type = 'transcript' THEN 'grades' ELSE 'timetable' END AS kind,
-        file_name AS name, committed_at AS "appliedAt"
+        CASE WHEN document_type = 'transcript' THEN 'transcript.xlsx' ELSE 'enrollment-confirmation.pdf' END AS name, committed_at AS "appliedAt"
       FROM academic_imports
       WHERE user_id = $1 AND status = 'committed'
       ORDER BY document_type, committed_at DESC, import_id DESC
@@ -56,7 +56,7 @@ export class AcademicsStore implements OnModuleDestroy {
           `INSERT INTO academic_imports
              (user_id, batch_id, document_type, file_name, file_hash, parser_version, status, committed_at, validation_summary)
            VALUES ($1, $2, $3, $4, $5, '1', 'committed', now(), $6::jsonb) RETURNING import_id`,
-          [userId, batchId, document.type, document.name, document.hash, JSON.stringify(validationSummary)],
+          [userId, batchId, document.type, document.type === 'transcript' ? 'transcript.xlsx' : 'enrollment-confirmation.pdf', document.hash, JSON.stringify(validationSummary)],
         );
         imports.push({ importId: result.rows[0].import_id, validationSummary });
         const matches = await matchCourses(client, document.records);
@@ -140,7 +140,7 @@ export class AcademicsStore implements OnModuleDestroy {
        WHERE existing.status <> 'completed' OR EXCLUDED.status = 'completed'`,
       [userId, semesterId, match.courseId, match.sectionId, match.status, row.courseNumber,
         row.courseName, row.sectionNumber, row.credits, row.category, row.grade, row.gradePoint,
-        row.status, importId, JSON.stringify(row.source), row.retake, row.retakeReference,
+        row.status, importId, JSON.stringify({ documentType: row.source.documentType, row: row.source.row, page: row.source.page }), row.retake, row.retakeReference,
         row.source.documentType === 'transcript' ? row.gradeValid ?? null : null],
     );
     return result.rowCount ?? 0;
