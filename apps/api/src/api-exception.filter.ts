@@ -26,7 +26,7 @@ export class ApiExceptionFilter extends BaseExceptionFilter<unknown> {
     const details = Array.isArray(payload.message) ? payload.message : [];
 
     if (serverError) {
-      this.logger.error(`Request ${requestId} failed with HTTP ${status}`, exception);
+      this.logger.error(`Request ${requestId} failed with HTTP ${status}`);
     }
 
     httpAdapter.reply(response, {
@@ -44,6 +44,10 @@ export class ApiExceptionFilter extends BaseExceptionFilter<unknown> {
     status: number;
     body: string | { code?: string; message?: string | string[] };
   } {
+    if (exception && typeof exception === 'object' && 'code' in exception &&
+        ['40001', '40P01', '55P03', '57014', '53300', '57P01', '08006'].includes(String(exception.code))) {
+      return { status: HttpStatus.SERVICE_UNAVAILABLE, body: {} };
+    }
     if (exception instanceof HttpException) {
       return { status: exception.getStatus(), body: exception.getResponse() };
     }

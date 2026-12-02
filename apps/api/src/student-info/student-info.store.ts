@@ -1,3 +1,4 @@
+import { rollbackClient } from '../common/transaction';
 import { ConflictException, Injectable, OnModuleDestroy } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { createDatabasePool } from '../common/database';
@@ -34,6 +35,7 @@ export class StudentInfoStore implements OnModuleDestroy {
 
   private async updateProfile(userId: string, update: (client: PoolClient) => Promise<void>) {
     const client = await this.database.connect();
+    let connectionError: Error | undefined;
     try {
       await client.query('BEGIN');
       await client.query('SELECT id FROM app_users WHERE id = $1 FOR UPDATE', [userId]);
@@ -48,10 +50,10 @@ export class StudentInfoStore implements OnModuleDestroy {
       await client.query('UPDATE app_users SET student_data_version = student_data_version + 1 WHERE id = $1', [userId]);
       await client.query('COMMIT');
     } catch (error) {
-      await client.query('ROLLBACK');
+      connectionError = await rollbackClient(client);
       throw error;
     } finally {
-      client.release();
+      client.release(connectionError);
     }
   }
 }

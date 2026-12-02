@@ -1,3 +1,4 @@
+import { rollbackClient } from '../common/transaction';
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import type { Pool } from 'pg';
 import { createDatabasePool } from '../common/database';
@@ -73,6 +74,7 @@ export class OverviewStore implements OnModuleDestroy {
 
   async load(userId: string): Promise<OverviewInput> {
     const client = await this.database.connect();
+    let connectionError: Error | undefined;
     try {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       const profile = (await client.query(
@@ -113,8 +115,8 @@ export class OverviewStore implements OnModuleDestroy {
       await client.query('COMMIT');
       return { profile, records, languages, sets, requirements, creditPolicy };
     } catch (error) {
-      await client.query('ROLLBACK');
+      connectionError = await rollbackClient(client);
       throw error;
-    } finally { client.release(); }
+    } finally { client.release(connectionError); }
   }
 }

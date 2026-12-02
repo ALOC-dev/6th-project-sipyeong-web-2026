@@ -1,3 +1,4 @@
+import { rollbackClient } from '../common/transaction';
 import {
   ConflictException, Injectable, OnModuleDestroy, UnauthorizedException, UnprocessableEntityException,
 } from '@nestjs/common';
@@ -93,6 +94,7 @@ export class ProfileStore implements OnModuleDestroy {
 
   async save(userId: string, patch: ProfilePatch) {
     const client = await this.database.connect();
+    let connectionError: Error | undefined;
     try {
       await client.query('BEGIN');
       await client.query('SELECT id FROM app_users WHERE id = $1 FOR UPDATE', [userId]);
@@ -147,13 +149,13 @@ export class ProfileStore implements OnModuleDestroy {
       await client.query('COMMIT');
       return saved;
     } catch (error) {
-      await client.query('ROLLBACK');
+      connectionError = await rollbackClient(client);
       if (error instanceof Error && 'constraint' in error && error.constraint === 'student_profiles_student_no_key') {
         throw new ConflictException({ code: 'STUDENT_NUMBER_IN_USE', message: '이미 등록된 학번입니다.' });
       }
       throw error;
     } finally {
-      client.release();
+      client.release(connectionError);
     }
   }
 

@@ -1,3 +1,4 @@
+import { rollbackClient } from '../common/transaction';
 import { Injectable, OnModuleDestroy, UnprocessableEntityException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
@@ -41,6 +42,7 @@ export class AcademicsStore implements OnModuleDestroy {
   async save(userId: string, documents: AcademicDocument[]) {
     const batchId = randomUUID();
     const client = await this.database.connect();
+    let connectionError: Error | undefined;
     const semesters = new Map<string, number>();
     let saved = 0;
     const imports = [];
@@ -104,10 +106,10 @@ export class AcademicsStore implements OnModuleDestroy {
       await client.query('COMMIT');
       return { batchId, parsed: documents.reduce((count, document) => count + document.records.length, 0), saved, imports };
     } catch (error) {
-      await client.query('ROLLBACK');
+      connectionError = await rollbackClient(client);
       throw error;
     } finally {
-      client.release();
+      client.release(connectionError);
     }
   }
 
