@@ -100,3 +100,27 @@ test('a full transcript replaces omitted courses and semesters without removing 
   ]));
   assert.equal(await name(user), '김민복');
 });
+
+
+test('failure in second document rolls back first document and data version', async (t) => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  for (const migration of ['001_auth', '002_academic_records', '003_graduation_requirements', '004_course_prerequisites', '005_profile_registration']) {
+    await db.exec(await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8'));
+  }
+  const store = new AcademicsStore();
+  await store.onModuleDestroy();
+  const query = db.query.bind(db);
+  store.database = { connect: async () => ({ query, release() {} }) };
+  const user = (await query("INSERT INTO app_users(kakao_id) VALUES ('rollback') RETURNING id")).rows[0].id;
+  await db.exec("INSERT INTO semesters(year,term_code) VALUES (2026,'20')");
+  const row = { year: 2026, termCode: '20', courseNumber: 'TEST', courseName: 'Test',
+    sectionNumber: null, category: null, credits: 3, grade: 'A0', gradePoint: 4,
+    status: 'completed', gradeValid: true, retake: false, retakeReference: null,
+    source: { documentType: 'transcript', row: 2 } };
+  const doc = record => ({ type: 'transcript', name: 'fixture.xlsx', hash: 'a'.repeat(64), records: [record] });
+  await assert.rejects(store.save(user, [doc(row), { ...doc({ ...row, year: 1900 }), type: 'enrollment_confirmation' }]));
+  assert.equal((await query('SELECT count(*)::int AS n FROM academic_imports')).rows[0].n, 0);
+  assert.equal((await query('SELECT count(*)::int AS n FROM student_course_records')).rows[0].n, 0);
+  assert.equal((await query('SELECT student_data_version FROM app_users')).rows[0].student_data_version, 0);
+});

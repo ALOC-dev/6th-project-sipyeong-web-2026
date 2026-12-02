@@ -1,6 +1,7 @@
 import io
 import json
 import sys
+import zipfile
 
 MAX_ROWS = 10000
 MAX_COLUMNS = 64
@@ -10,14 +11,26 @@ MAX_PAGES = 50
 def spreadsheet(data):
     from openpyxl import load_workbook
 
+    # Validate before XML decompression; compressed input itself is limited by Node.
+    with zipfile.ZipFile(data) as archive:
+        entries = archive.infolist()
+        if len(entries) > 2000 or sum(entry.file_size for entry in entries) > 64 * 1024 * 1024:
+            raise ValueError("Spreadsheet expanded size exceeds limit")
+        if any(entry.flag_bits & 1 for entry in entries):
+            raise ValueError("Encrypted spreadsheet is unsupported")
+    data.seek(0)
     workbook = load_workbook(data, read_only=True, data_only=True, keep_links=False)
     try:
         result = []
+        total_rows = 0
+        if len(workbook.sheetnames) > 32:
+            raise ValueError("Too many worksheets")
         for sheet in workbook:
             sheet.reset_dimensions()
             rows = []
             for row in sheet.iter_rows(max_col=MAX_COLUMNS, values_only=True):
-                if len(rows) >= MAX_ROWS:
+                total_rows += 1
+                if total_rows > MAX_ROWS:
                     raise ValueError("Too many spreadsheet rows")
                 rows.append(list(row))
             result.append({"name": sheet.title, "rows": rows})
