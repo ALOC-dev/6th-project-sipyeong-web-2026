@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { createDatabasePool } from '../common/database';
 import type { PoolClient } from 'pg';
-import { matchCourse } from './course-matcher';
+import { matchCourses, type CourseMatch } from './course-matcher';
 import { academicFileName } from './academic-file-name';
 import type { ParsedCourseRecord } from './parsers/parsed-course-record';
 import { buildValidationSummary } from './validation-summary';
@@ -59,19 +59,15 @@ export class AcademicsStore implements OnModuleDestroy {
           [userId, batchId, document.type, document.name, document.hash, JSON.stringify(validationSummary)],
         );
         imports.push({ importId: result.rows[0].import_id, validationSummary });
-        for (const record of document.records) {
+        const matches = await matchCourses(client, document.records);
+        for (const [position, record] of document.records.entries()) {
+          const match = matches[position];
           const key = `${record.year}/${record.termCode}`;
-          let semesterId = semesters.get(key);
-          if (semesterId === undefined) {
-            const semester = await client.query<{ semester_id: number }>(
-              'SELECT semester_id FROM semesters WHERE year = $1 AND term_code = $2',
-              [record.year, record.termCode],
-            );
-            semesterId = semester.rows[0]?.semester_id;
-            if (semesterId === undefined) throw new UnprocessableEntityException(`DB에 등록되지 않은 학기입니다. (${key})`);
-            semesters.set(key, semesterId);
+          if (!match || match.semesterId === null) {
+            throw new UnprocessableEntityException(`DB에 등록되지 않은 학기입니다. (${key})`);
           }
-          saved += await this.saveRecord(client, userId, semesterId, result.rows[0].import_id, record);
+          semesters.set(key, match.semesterId);
+          saved += await this.saveRecord(client, userId, match.semesterId, result.rows[0].import_id, record, match);
         }
         if (document.type === 'enrollment_confirmation') {
           if (document.displayName) {
@@ -113,8 +109,7 @@ export class AcademicsStore implements OnModuleDestroy {
     }
   }
 
-  private async saveRecord(client: PoolClient, userId: string, semesterId: number, importId: string, row: ParsedCourseRecord) {
-    const match = await matchCourse(client, semesterId, row);
+  private async saveRecord(client: PoolClient, userId: string, semesterId: number, importId: string, row: ParsedCourseRecord, match: CourseMatch) {
     const result = await client.query(
       `INSERT INTO student_course_records AS existing
          (user_id, semester_id, course_id, section_id, match_status, course_number_snapshot,
