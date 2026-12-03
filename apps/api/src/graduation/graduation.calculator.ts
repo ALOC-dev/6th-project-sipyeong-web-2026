@@ -1,6 +1,6 @@
 import type { AcademicTerm } from '../common/academic-term';
 import { categoryFor, selectedCategories } from '../grades/grade-category';
-import { summarizeGradeTotals } from '../grades/grade-calculator';
+import { meetsMinimumGpa, summarizeGradeTotals } from '../grades/grade-calculator';
 import type { CourseRecord, GraduationInput, Requirement } from './graduation.types';
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -34,13 +34,13 @@ function recognize(rows: CourseRecord[], cap: number) {
     liberalCredits: unknownCredits === 0 ? liberalCredits : null, excess: excessKnown ? excess : null };
 }
 
-function evaluate(rule: Requirement, input: GraduationInput, completed: CourseRecord[], projected: CourseRecord[], enrollment: CourseRecord[], unresolved: CourseRecord[], totals: { current: number | null; projected: number | null } | null) {
+function evaluate(rule: Requirement, input: GraduationInput, completed: CourseRecord[], projected: CourseRecord[], enrollment: CourseRecord[], unresolved: CourseRecord[], totals: { current: number | null; projected: number | null } | null, cumulative: ReturnType<typeof gradeTotals>) {
   let current: number | null = null;
   let future: number | null = null;
   let required: number | null = null;
-  let unit: 'credits' | 'courses' | 'hours' | null = null;
+  let unit: 'credits' | 'courses' | 'hours' | 'gpa' | null = null;
   let status: 'met' | 'expected' | 'unmet' | 'unknown' = 'unknown';
-  let pendingReason: 'manual_review' | 'language_score_missing' | null = null;
+  let pendingReason: 'manual_review' | 'language_score_missing' | 'gpa_unavailable' | null = null;
   const coursesById = new Map(rule.courses.map(course => [course.course_id, course]));
   const coursesByNumber = new Map(rule.courses.map(course => [course.course_number, course]));
   // Records uploaded before the catalog was loaded still have their original course number.
@@ -51,6 +51,14 @@ function evaluate(rule: Requirement, input: GraduationInput, completed: CourseRe
   const courseIds = (rows: CourseRecord[]) => new Set(rows.map(row => matchingCourse(row)?.course_id));
   if (rule.rule_type === 'manual') {
     pendingReason = 'manual_review';
+  } else if (rule.rule_type === 'minimum_gpa') {
+    unit = 'gpa';
+    required = Number(rule.min_gpa);
+    current = cumulative.gpa;
+    future = current;
+    const met = meetsMinimumGpa(cumulative.gpaBasis, required);
+    status = met === null ? 'unknown' : met ? 'met' : 'unmet';
+    if (met === null) pendingReason = 'gpa_unavailable';
   } else if (rule.rule_type === 'language_certification') {
     const met = rule.options.some(option => input.languages.some(score =>
       score.exam_type === option.exam_type &&
@@ -97,7 +105,7 @@ function evaluate(rule: Requirement, input: GraduationInput, completed: CourseRe
     categoryCode: rule.category_code,
     pendingReason,
     currentValue: current, projectedValue: future, requiredValue: required,
-    remaining: current === null || required === null ? null : round(Math.max(0, required - current)),
+    remaining: unit === 'gpa' || current === null || required === null ? null : round(Math.max(0, required - current)),
     missingCourses: rule.courses.filter(c => !completedIds.has(c.course_id)),
     enrolledCourses: rule.courses.filter(c => enrolledIds.has(c.course_id)),
   };
@@ -118,7 +126,8 @@ export function calculateAcademicProgress(input: GraduationInput, term: Academic
   const completedIds = new Set(completed.map(row => row.course_id).filter(id => id !== null));
   const projected = [...completed, ...enrollment.filter(row =>
     !completedNumbers.has(row.course_number_snapshot) && (row.course_id === null || !completedIds.has(row.course_id)))];
-  const { earnedCredits, gpa: overallGpa, gpaBasis } = gradeTotals(input.records);
+  const cumulative = gradeTotals(input.records);
+  const { earnedCredits, gpa: overallGpa, gpaBasis } = cumulative;
   const transcriptMajor = selectedCategories('MAJOR');
   const majorRecords = input.records.filter(row => row.category_code === null
     ? transcriptMajor.includes(categoryFor(row.category_snapshot ?? null))
@@ -131,7 +140,7 @@ export function calculateAcademicProgress(input: GraduationInput, term: Academic
     projected: earnedCredits === null ? null : projectedRecognition!.total,
   } : null;
   const requirements = input.requirements.filter(rule => rule.rule_code !== 'prerequisite_order')
-    .map(rule => evaluate(rule, input, completed, projected, enrollment, unresolved, totals));
+    .map(rule => evaluate(rule, input, completed, projected, enrollment, unresolved, totals, cumulative));
   const total = requirements.find(r => r.type === 'total_credits');
   return {
     profile: input.profile,
@@ -170,7 +179,9 @@ export function calculateAcademicProgress(input: GraduationInput, term: Academic
         ...(input.sets.length !== 1 ? ['Applicable graduation requirement set is missing or overlaps.'] : []),
         ...(unresolved.length ? ['Some completed grades require a verified transcript.'] : []),
         ...(cap === null ? ['Liberal credit recognition policy is not configured.'] : []),
-        'GPA threshold and graduation date require additional policy data.',
+        ...(!input.requirements.some(rule => rule.rule_type === 'minimum_gpa')
+          ? ['GPA threshold is not configured.'] : []),
+        'Graduation date requires additional policy data.',
         ...(completed.some(r => r.course_id === null) ? ['Some completed courses are not matched.'] : []),
       ],
     },

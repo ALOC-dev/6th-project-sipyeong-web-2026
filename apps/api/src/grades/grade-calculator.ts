@@ -1,6 +1,20 @@
 import type { GradeRow } from './grade.types';
 import { gradePoints, normalizeGrade } from './grade-policy';
 
+export function meetsMinimumGpa(
+  basis: { gpaCredits: number; gradePoints: number } | null,
+  minimum: number,
+): boolean | null {
+  if (basis === null || basis.gpaCredits === 0) return null;
+  // Credits have one decimal place and grade points have two. Compare integers
+  // by cross multiplication so display rounding and floating-point division
+  // cannot turn a below-threshold GPA into a passing result.
+  const creditUnits = Math.round(basis.gpaCredits * 10);
+  const pointUnits = Math.round(basis.gradePoints * 100);
+  const minimumUnits = Math.round(minimum * 100);
+  return pointUnits * 10 >= minimumUnits * creditUnits;
+}
+
 export function summarizeGradeTotals(rows: readonly Pick<GradeRow, 'recordId' | 'credits' | 'grade' | 'gradeValid' | 'status'>[]) {
   let earned = 0;
   let enrolled = 0;

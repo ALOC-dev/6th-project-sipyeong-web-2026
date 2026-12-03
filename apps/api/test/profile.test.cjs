@@ -13,6 +13,10 @@ test('a 2026 fall sophomore completes eight semesters in February 2029', () => {
     { graduationYear: 2029, graduationMonth: 2 });
   assert.deepEqual(graduationAfterEightSemesters({ year: 2026, termCode: '20' }, 3),
     { graduationYear: 2029, graduationMonth: 8 });
+  assert.deepEqual(graduationAfterEightSemesters({ year: 2026, termCode: '20' }, 5),
+    { graduationYear: 2028, graduationMonth: 8 });
+  assert.deepEqual(graduationAfterEightSemesters({ year: 2026, termCode: '20' }, 6),
+    { graduationYear: 2028, graduationMonth: 2 });
 });
 
 test('profile onboarding persists for the authenticated account and validates updates', async (t) => {
@@ -159,4 +163,9 @@ test('profile onboarding persists for the authenticated account and validates up
   assert.equal((await patch({ expectedRevision: 6, volunteerHours: 1 })).status, 200);
   assert.equal((await (await me()).json()).data.profile.displayName, '김민복');
   assert.equal((await (await me('sipyeong_session=' + anotherToken)).json()).data.displayName, '학생');
+  const returning = await patch({ expectedRevision: 7, studySemester: 5 });
+  assert.equal(returning.status, 200);
+  const returningProfile = (await (await me()).json()).data.profile;
+  assert.equal(returningProfile.studySemester, 5);
+  assert.deepEqual(returningProfile.expectedGraduation, graduationAfterEightSemesters(currentAcademicTerm(), 5));
 });

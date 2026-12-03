@@ -105,6 +105,18 @@ export function estimateGraduationFromSemester(studySemester: number, now: Date)
     : { graduationYear: Math.floor(finalTerm / 2) + 1, graduationMonth: 2 as const };
 }
 
+// 홀수 번째 재학 학기가 학년의 시작이다. 복학 시기에 따라 9월에 시작할 수도 있다.
+export function getStudyYearPeriod(term: { year: number; termCode: "10" | "20" }, studySemester: number) {
+  const current = term.year * 2 + (term.termCode === "20" ? 1 : 0);
+  const first = current - (studySemester - 1) % 2;
+  const year = Math.floor(first / 2);
+  const month = first % 2 === 0 ? 3 : 9;
+  return {
+    start: `${year}-${String(month).padStart(2, "0")}-01`,
+    end: new Date(Date.UTC(year + 1, month - 1, 0)).toISOString().slice(0, 10),
+  };
+}
+
 // 같은 연도 안에서 2월, 8월 순서로 선택지를 만든다.
 export function getGraduationOptions(admissionYear: number) {
   return getGraduationYears(admissionYear).flatMap((year) =>
