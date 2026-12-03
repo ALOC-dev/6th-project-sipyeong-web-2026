@@ -1,3 +1,4 @@
+const { DatabaseService } = require('../dist/database/database.service');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFile } = require('node:fs/promises');
@@ -10,8 +11,8 @@ test('imports preserve validity and summaries across upload and reupload', async
   for (const migration of ['001_auth', '002_academic_records', '003_graduation_requirements', '004_course_prerequisites', '005_profile_registration']) {
     await database.exec(await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8'));
   }
-  const store = new AcademicsStore();
-  await store.onModuleDestroy();
+  const store = new AcademicsStore(new DatabaseService());
+  await store.database.end();
   const query = database.query.bind(database);
   store.database = { query, connect: async () => ({ query, release() {} }) };
   const user = (await database.query("INSERT INTO app_users(kakao_id) VALUES ('summary-test') RETURNING id")).rows[0].id;
@@ -64,8 +65,8 @@ test('a full transcript replaces omitted courses and semesters without removing 
   for (const migration of ['001_auth', '002_academic_records', '003_graduation_requirements', '004_course_prerequisites', '005_profile_registration', '012_student_display_name']) {
     await database.exec(await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8'));
   }
-  const store = new AcademicsStore();
-  await store.onModuleDestroy();
+  const store = new AcademicsStore(new DatabaseService());
+  await store.database.end();
   const query = database.query.bind(database);
   store.database = { query, connect: async () => ({ query, release() {} }) };
   const user = (await query("INSERT INTO app_users(kakao_id) VALUES ('snapshot') RETURNING id")).rows[0].id;

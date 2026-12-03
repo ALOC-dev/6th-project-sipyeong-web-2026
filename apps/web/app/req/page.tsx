@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { api, displayNumber } from "../api-client";
 import { AppIcon } from "../app-icon";
 import { WeatherIcon, type Sky } from "../weather-icon";
-import { requirementLabel, requirementProgress, requirementStatus, requirementUnits } from "../home-data";
+import { formatRequirementValue, requirementLabel, requirementProgress, requirementStatus, requirementUnits } from "../home-data";
 import type { Graduation, GraduationRequirement, HomeOverview } from "../home-data";
 import { useApi } from "../use-api";
 import shared from "../home.module.css";
@@ -22,7 +22,7 @@ async function loadGraduation(signal: AbortSignal) {
 }
 
 function checklistOrder(rule: GraduationRequirement) {
-  if (rule.code === "gpa") return 1;
+  if (rule.type === "minimum_gpa" || rule.code === "gpa") return 1;
   if (rule.type === "volunteer") return 2;
   if (rule.type === "language_certification") return 3;
   return 0;
@@ -37,7 +37,7 @@ function StatusIcon({ status }: { status: GraduationRequirement["status"] }) {
 }
 
 function ChecklistItem({ rule }: { rule: GraduationRequirement }) {
-  const showProgress = rule.unit && rule.currentValue !== null && rule.requiredValue !== null;
+  const showProgress = rule.unit && rule.unit !== "gpa" && rule.currentValue !== null && rule.requiredValue !== null;
   const inProgress = new Set(rule.enrolledCourses.map(course => course.course_id));
   const candidates = rule.status === "met" ? [] : rule.missingCourses.filter(course => !inProgress.has(course.course_id));
   const linkedProfile = rule.type === "volunteer" || rule.type === "language_certification";
@@ -61,6 +61,11 @@ function ChecklistItem({ rule }: { rule: GraduationRequirement }) {
       </div>
       <span>{rule.requiredValue}{requirementUnits[rule.unit!]}</span>
     </div>}
+    {rule.unit === "gpa" && <>
+      <p className={styles.courseNote}>누적 평점 {formatRequirementValue(rule.currentValue, rule.unit)}점 ·
+        기준 {formatRequirementValue(rule.requiredValue, rule.unit)}점 이상</p>
+      <p className={styles.courseNote}>평점은 소수 둘째 자리로 반올림해 표시하며, 충족 여부는 반올림 전 값으로 판정해요.</p>
+    </>}
     {rule.status !== "met" && rule.enrolledCourses.length > 0 &&
       <p className={styles.courseNote}><b>수강 중</b> {rule.enrolledCourses.map(course => course.course_name).join(", ")}</p>}
     {candidates.length > 0 && <details className={styles.candidates}>

@@ -1,5 +1,7 @@
+import { DatabaseService } from '../database/database.service';
+import type { LanguageScoreInput } from './student-info.dto';
 import {
-  ConflictException, Injectable, OnModuleDestroy, UnauthorizedException, UnprocessableEntityException,
+  ConflictException, Injectable, UnauthorizedException, UnprocessableEntityException,
 } from '@nestjs/common';
 import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
@@ -27,14 +29,10 @@ interface Snapshot {
 }
 
 @Injectable()
-export class ProfileStore implements OnModuleDestroy {
-  private readonly database = new Pool({ connectionString: process.env.DATABASE_URL });
+export class ProfileStore  {
+  constructor(private readonly database: DatabaseService) {}
 
-  async onModuleDestroy() {
-    await this.database.end();
-  }
-
-  async find(userId: string, database: Pool | PoolClient = this.database): Promise<Snapshot> {
+async find(userId: string, database: Pool | PoolClient = this.database): Promise<Snapshot> {
     const term = currentAcademicTerm();
     const result = await database.query<{
       profile: Omit<Profile, 'studySemester' | 'estimatedGraduation'> | null;
@@ -139,7 +137,7 @@ export class ProfileStore implements OnModuleDestroy {
           profile?.displayName ?? null],
       );
       if (patch.languageScores !== undefined) {
-        await this.replaceLanguageScores(client, userId, patch.languageScores);
+        await this.writeLanguageScores(client, userId, patch.languageScores);
       }
       await client.query('UPDATE app_users SET student_data_version = student_data_version + 1 WHERE id = $1', [userId]);
       const saved = await this.find(userId, client);
@@ -156,7 +154,7 @@ export class ProfileStore implements OnModuleDestroy {
     }
   }
 
-  private async replaceLanguageScores(client: PoolClient, userId: string, scores: LanguageScore[]) {
+  private async writeLanguageScores(client: PoolClient, userId: string, scores: LanguageScore[]) {
     await client.query('DELETE FROM student_language_scores WHERE user_id = $1', [userId]);
     await client.query(
       `INSERT INTO student_language_scores (user_id, exam_type, score, grade, taken_at)
@@ -164,5 +162,41 @@ export class ProfileStore implements OnModuleDestroy {
        FROM jsonb_to_recordset($2::jsonb) AS s("examType" text, score numeric, grade text, "takenAt" date)`,
       [userId, JSON.stringify(scores)],
     );
+  }
+  async replaceLanguageScores(userId: string, scores: LanguageScoreInput[]) {
+    await this.updateProfile(userId, client =>
+      this.writeLanguageScores(client, userId, scores.map(score => ({ ...score, takenAt: null }))),
+    );
+    return { scores };
+  }
+
+  async updateVolunteerHours(userId: string, hours: number | null) {
+    await this.updateProfile(userId, async (client) => {
+      await client.query('UPDATE student_profiles SET volunteer_hours = $2 WHERE user_id = $1', [userId, hours]);
+    });
+    return { volunteerHours: hours };
+  }
+
+  private async updateProfile(userId: string, update: (client: PoolClient) => Promise<void>) {
+    const client = await this.database.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT id FROM app_users WHERE id = $1 FOR UPDATE', [userId]);
+      const profile = await client.query(
+        'UPDATE student_profiles SET revision = revision + 1, updated_at = now() WHERE user_id = $1 RETURNING user_id',
+        [userId],
+      );
+      if (!profile.rowCount) {
+        throw new ConflictException('학과·학번 등 학생 기본 정보를 먼저 등록해 주세요.');
+      }
+      await update(client);
+      await client.query('UPDATE app_users SET student_data_version = student_data_version + 1 WHERE id = $1', [userId]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 }

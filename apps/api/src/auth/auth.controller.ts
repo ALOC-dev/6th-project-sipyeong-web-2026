@@ -1,8 +1,8 @@
 import { Controller, Get, Post, Req, Res, Query } from '@nestjs/common';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { CookieOptions, Request, Response } from 'express';
-import { KakaoClient } from './kakao';
-import { AuthStore, secret } from './store';
+import { KakaoClient } from './kakao.client';
+import { AuthStore, secret } from './auth.store';
 
 export const sessionCookie = 'sipyeong_session';
 const flowCookie = 'sipyeong_oauth';

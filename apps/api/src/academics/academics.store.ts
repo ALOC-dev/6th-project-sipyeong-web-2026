@@ -1,8 +1,9 @@
-import { Injectable, OnModuleDestroy, UnprocessableEntityException } from '@nestjs/common';
+import { DatabaseService } from '../database/database.service';
+import { Injectable, UnprocessableEntityException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
-import { matchCourse } from './course-matcher';
+import { matchCourse } from '../courses/course-matcher';
 import { academicFileName } from './academic-file-name';
 import type { ParsedCourseRecord } from './parsers/parsed-course-record';
 import { buildValidationSummary } from './validation-summary';
@@ -16,14 +17,10 @@ interface AcademicDocument {
 }
 
 @Injectable()
-export class AcademicsStore implements OnModuleDestroy {
-  private readonly database = new Pool({ connectionString: process.env.DATABASE_URL });
+export class AcademicsStore  {
+  constructor(private readonly database: DatabaseService) {}
 
-  async onModuleDestroy() {
-    await this.database.end();
-  }
-
-  async latestImports(userId: string) {
+async latestImports(userId: string) {
     const { rows } = await this.database.query<{
       kind: 'grades' | 'timetable'; name: string; appliedAt: Date;
     }>(`

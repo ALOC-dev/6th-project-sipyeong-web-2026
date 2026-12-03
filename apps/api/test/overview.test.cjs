@@ -1,7 +1,10 @@
+const { DatabaseService } = require('../dist/database/database.service');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { calculateOverview } = require('../dist/overview/overview.calculator');
-const { OverviewStore } = require('../dist/overview/overview.store');
+const { calculateAcademicProgress: calculateOverview } = require('../dist/graduation/graduation.calculator');
+const { GraduationStore } = require('../dist/graduation/graduation.store');
+const { AcademicCalendarStore } = require('../dist/common/academic-calendar.store');
+const { CoursesStore } = require('../dist/courses/courses.store');
 const { PGlite } = require('@electric-sql/pglite');
 const { readFile } = require('node:fs/promises');
 
@@ -109,8 +112,8 @@ test('overview store loads a consistent curriculum snapshot from migrations', as
   for (const migration of ['001_auth', '002_academic_records', '003_graduation_requirements', '004_course_prerequisites', '005_profile_registration']) {
     await db.exec(await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8'));
   }
-  const store = new OverviewStore();
-  await store.onModuleDestroy();
+  const store = new GraduationStore(new DatabaseService());
+  await store.database.end();
   store.database = { query: db.query.bind(db), connect: async () => ({ query: db.query.bind(db), release() {} }) };
   const user = (await db.query("INSERT INTO app_users(kakao_id) VALUES ('overview') RETURNING id")).rows[0].id;
   await db.exec("INSERT INTO student_profiles(user_id,department_id,student_no,admission_year) SELECT id,34,'test',2024 FROM app_users; INSERT INTO graduation_requirement_sets(department_id,admission_year_from,source_ref) VALUES (34,2024,'test'); INSERT INTO graduation_requirements(requirement_set_id,rule_code,rule_type,title,min_credits) VALUES (1,'total','total_credits','총 학점',130)");
@@ -126,10 +129,16 @@ test('overview store loads a consistent curriculum snapshot from migrations', as
   assert.equal(input.profile.admission_year, 2024);
   assert.equal(input.creditPolicy.max_liberal_credits, '48.0');
   await db.exec(await readFile('prisma/migrations/009_uos_academic_calendar/migration.sql', 'utf8'));
-  const calendar = await store.calendar({ year: 2026, termCode: '20' });
+  const calendarStore = new AcademicCalendarStore(new DatabaseService());
+  await calendarStore.database.end();
+  calendarStore.database = store.database;
+  const coursesStore = new CoursesStore(new DatabaseService());
+  await coursesStore.database.end();
+  coursesStore.database = store.database;
+  const calendar = await calendarStore.calendar({ year: 2026, termCode: '20' });
   assert.equal(calendar.opensOn, '2026-09-01');
   assert.equal(calendar.classesEndOn, '2026-12-21');
-  assert.equal(await store.calendar({ year: 2027, termCode: '20' }), null);
+  assert.equal(await calendarStore.calendar({ year: 2027, termCode: '20' }), null);
 
   await db.exec(`
     INSERT INTO courses(course_number,course_name) VALUES ('100','선수 A'), ('200','선수 B'), ('300','후속 C');
@@ -145,7 +154,7 @@ test('overview store loads a consistent curriculum snapshot from migrations', as
     SELECT g.prerequisite_group_id, g.course_id, c.course_id
     FROM course_prerequisite_groups g CROSS JOIN courses c WHERE c.course_number IN ('100','200');
   `);
-  const catalog = await store.roadmapCatalog(34, 2024, { year: 2026, termCode: '20' }, []);
+  const catalog = await coursesStore.roadmapCatalog(34, 2024, { year: 2026, termCode: '20' }, []);
   const followup = catalog.find(course => course.code === '300');
   assert.equal(followup.categoryCode, null);
   assert.equal(followup.category, '전공선택');

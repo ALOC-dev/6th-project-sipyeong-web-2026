@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import type { Request } from 'express';
-import { readCookie, sessionCookie } from './controller';
-import { AuthStore } from './store';
+import { readCookie, sessionCookie } from './auth.controller';
+import { AuthStore } from './auth.store';
 
 export interface SessionRequest extends Request {
   academicSession?: { userId: string; csrfToken: string };
