@@ -9,11 +9,12 @@ export interface CourseRecord {
 export interface Requirement {
   requirement_id: number; rule_code: string; rule_type: string; title: string;
   category_code: string | null; min_credits: string | null; min_count: number | null;
+  min_gpa: string | null;
   min_volunteer_hours: string | null; volunteer_course_alternative: boolean;
   courses: { course_id: number; course_number: string; course_name: string }[];
   options: { exam_type: string; min_score: string | null; accepted_grade: string | null }[];
 }
-export interface OverviewInput {
+export interface GraduationInput {
   creditPolicy?: { max_liberal_credits: string; source_url: string } | null;
   profile: { department_id: number; department_name: string; admission_year: number;
     student_no: string | null; enrolled_semesters: number | null; academic_status: string | null;

@@ -5,7 +5,7 @@ export const requirementStatus = {
   met: "충족", expected: "충족 예정", unmet: "미충족", unknown: "추가 확인 필요",
 } as const;
 
-export const requirementUnits = { credits: "학점", courses: "과목", hours: "시간" } as const;
+export const requirementUnits = { credits: "학점", courses: "과목", hours: "시간", gpa: "점" } as const;
 
 export interface GraduationRequirement {
   code: string;
@@ -13,7 +13,7 @@ export interface GraduationRequirement {
   type: string;
   categoryCode?: string | null;
   status: keyof typeof requirementStatus;
-  pendingReason?: "manual_review" | "language_score_missing" | null;
+  pendingReason?: "manual_review" | "language_score_missing" | "gpa_unavailable" | null;
   unit: keyof typeof requirementUnits | null;
   currentValue: number | null;
   projectedValue: number | null;
@@ -62,9 +62,14 @@ export const regularTerm = (code: "10" | "20") => code === "10" ? 1 : 2;
 export const requirementProgress = (value: number | null, required: number | null) =>
   value !== null && required !== null && required > 0 ? Math.min(100, value / required * 100) : 0;
 
+export function formatRequirementValue(value: number | null, unit: GraduationRequirement["unit"]) {
+  return value === null ? "—" : unit === "gpa" ? value.toFixed(2) : String(value);
+}
+
 export function requirementLabel(rule: GraduationRequirement) {
   if (rule.pendingReason === "manual_review") return "수동 확인 필요";
   if (rule.pendingReason === "language_score_missing") return "어학성적 미등록";
+  if (rule.pendingReason === "gpa_unavailable") return "평점 산정 자료 확인 필요";
   if (rule.status === "unmet" && rule.remaining !== null && rule.unit) return `${rule.remaining}${requirementUnits[rule.unit]} 남음`;
   return requirementStatus[rule.status];
 }

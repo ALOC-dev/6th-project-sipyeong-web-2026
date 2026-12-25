@@ -1,8 +1,8 @@
 import { Controller, Delete, Header, Req, Res, UseGuards } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Response } from 'express';
-import { AuthStore } from '../auth/store';
-import { sessionCookie } from '../auth/controller';
+import { AuthStore } from '../auth/auth.store';
+import { sessionCookie } from '../auth/auth.controller';
 import { SessionGuard, type SessionRequest } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 

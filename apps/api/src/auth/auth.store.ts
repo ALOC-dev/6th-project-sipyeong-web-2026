@@ -1,18 +1,14 @@
 import { rollbackClient } from '../common/transaction';
-import { Injectable, OnModuleDestroy, UnauthorizedException } from '@nestjs/common';
+import { DatabaseService } from '../database/database.service';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { createDatabasePool } from '../common/database';
 
 export const secret = () => randomBytes(32).toString('base64url');
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 @Injectable()
-export class AuthStore implements OnModuleDestroy {
-  protected readonly database = createDatabasePool();
-
-  async onModuleDestroy() {
-    await this.database.end();
-  }
+export class AuthStore {
+  constructor(protected readonly database: DatabaseService) {}
 
   async saveAttempt(state: string, verifier: string, returnTo: string) {
     await this.database.query(

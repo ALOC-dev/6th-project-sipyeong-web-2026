@@ -9,6 +9,7 @@ import { getWeatherType, WeatherIcon } from "./grade-weather";
 import { calculatePeriodProgress, formatGraduationDate, getProfileGraduationDates, nextCalendarDate, useAcademicClock, useGraduationProgress } from "./graduation-progress";
 import type { HomeOverview } from "./home-data";
 import type { ExpectedGraduation } from "./api-client";
+import { getStudyYearPeriod } from "./profile-model";
 import { GraduationProgressDialog } from "./graduation-progress-dialog";
 import { SemesterGpaDialog } from "./semester-gpa-dialog";
 import styles from "./home-hero.module.css";
@@ -32,6 +33,8 @@ export function HomeHero({ student, admissionYear, graduation, semesters, certif
   const sunY = 80 - 240 * position * (1 - position);
   const curveId = useId().replaceAll(":", "");
   const sky = getSkyColors(position * 100);
+  const studyYear = getStudyYearPeriod(calendar.academicTerm, studySemester);
+  const [studyYearEndYear, studyYearEndMonth] = studyYear.end.split("-").map(Number);
 
   return <header className={styles.hero} style={{ backgroundImage: `linear-gradient(180deg, ${sky.top}, ${sky.bottom})` }}>
     <div className={styles.heading}>
@@ -66,9 +69,9 @@ export function HomeHero({ student, admissionYear, graduation, semesters, certif
     <div className={styles.periods}>
       <PeriodProgress label="이번 학기" start={calendar.opensOn} end={calendar.classesEndOn}
         note={calendar.classesEndOn ? `${formatGraduationDate(calendar.classesEndOn.slice(5))} 종강` : "등록된 일정 없음"} />
-      <PeriodProgress label={`${Math.ceil(studySemester / 2)}학년`} start={`${calendar.academicTerm.year}-03-01`}
-        end={new Date(Date.UTC(calendar.academicTerm.year + 1, 2, 0)).toISOString().slice(0, 10)}
-        note={`${calendar.academicTerm.year + 1}년 2월 말까지`} />
+      <PeriodProgress label={`${Math.ceil(studySemester / 2)}학년`} start={studyYear.start}
+        end={studyYear.end}
+        note={`${studyYearEndYear}년 ${studyYearEndMonth}월 말까지`} />
     </div>
     <nav className={styles.shortcuts} aria-label="학업 바로가기">
       <Link href="/my#academic-files"><AppIcon name="upload" /><span>성적표</span></Link>

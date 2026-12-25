@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { PGlite } = require('@electric-sql/pglite');
 const { readFile } = require('node:fs/promises');
-const { matchCourse, matchCourses } = require('../dist/academics/course-matcher');
+const { matchCourse, matchCourses } = require('../dist/courses/course-matcher');
 
 test('batch matching preserves exact, course-only, ambiguous and unmatched results in one query', async (t) => {
   const db = new PGlite();

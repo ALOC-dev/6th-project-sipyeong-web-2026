@@ -4,12 +4,12 @@ import { SessionGuard } from '../auth/session.guard';
 import type { SessionRequest } from '../auth/session.guard';
 import { CsrfGuard } from '../auth/csrf.guard';
 import { parseLanguageScores, parseVolunteerHours } from './student-info.dto';
-import { StudentInfoStore } from './student-info.store';
+import { ProfileStore } from './profile.store';
 
 @Controller('me')
 @UseGuards(SessionGuard, CsrfGuard)
 export class StudentInfoController {
-  constructor(private readonly store: StudentInfoStore) {}
+  constructor(private readonly store: ProfileStore) {}
 
   @Put('language-scores')
   @Header('Cache-Control', 'private, no-store')

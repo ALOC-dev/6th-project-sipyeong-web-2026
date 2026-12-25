@@ -4,7 +4,7 @@ const { PGlite } = require('@electric-sql/pglite');
 const { readFile, readdir } = require('node:fs/promises');
 const { NestFactory } = require('@nestjs/core');
 const { AppModule } = require('../dist/app.module');
-const { AuthStore } = require('../dist/auth/store');
+const { AuthStore } = require('../dist/auth/auth.store');
 const { AcademicsStore } = require('../dist/academics/academics.store');
 const { cleanup } = require('../scripts/cleanup-personal-data.cjs');
 
@@ -22,7 +22,7 @@ test('privacy deletion enforces CSRF, isolates accounts and blocks pre-deletion 
   t.after(() => app.close());
   const auth = app.get(AuthStore), academics = app.get(AcademicsStore);
   for (const store of [auth, academics]) {
-    await store.database.end();
+    if (!store.database.ended) await store.database.end();
     store.database = { query, connect: async () => ({ query, release() {} }), end: async () => {} };
   }
   const token = await auth.createSession('privacy-user', '');

@@ -1,10 +1,11 @@
+const { DatabaseService } = require('../dist/database/database.service');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { AcademicsStore } = require('../dist/academics/academics.store');
 
 test('failed rollback discards connection without hiding original transaction failure', async () => {
-  const store = new AcademicsStore();
-  await store.onModuleDestroy();
+  const store = new AcademicsStore(new DatabaseService());
+  await store.database.end();
   const original = Object.assign(new Error('write failed'), { code: '40P01' });
   let released, rollback = false;
   store.database = { connect: async () => ({
