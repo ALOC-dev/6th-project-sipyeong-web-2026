@@ -1,8 +1,9 @@
-import { Injectable, OnModuleDestroy, UnprocessableEntityException } from '@nestjs/common';
+import { rollbackClient } from '../common/transaction';
+import { DatabaseService } from '../database/database.service';
+import { ConflictException, Injectable, UnauthorizedException, UnprocessableEntityException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { Pool } from 'pg';
 import type { PoolClient } from 'pg';
-import { matchCourse } from './course-matcher';
+import { matchCourses, type CourseMatch } from '../courses/course-matcher';
 import { academicFileName } from './academic-file-name';
 import type { ParsedCourseRecord } from './parsers/parsed-course-record';
 import { buildValidationSummary } from './validation-summary';
@@ -16,12 +17,8 @@ interface AcademicDocument {
 }
 
 @Injectable()
-export class AcademicsStore implements OnModuleDestroy {
-  private readonly database = new Pool({ connectionString: process.env.DATABASE_URL });
-
-  async onModuleDestroy() {
-    await this.database.end();
-  }
+export class AcademicsStore {
+  constructor(private readonly database: DatabaseService) {}
 
   async latestImports(userId: string) {
     const { rows } = await this.database.query<{
@@ -29,7 +26,7 @@ export class AcademicsStore implements OnModuleDestroy {
     }>(`
       SELECT DISTINCT ON (document_type)
         CASE WHEN document_type = 'transcript' THEN 'grades' ELSE 'timetable' END AS kind,
-        file_name AS name, committed_at AS "appliedAt"
+        CASE WHEN document_type = 'transcript' THEN 'transcript.xlsx' ELSE 'enrollment-confirmation.pdf' END AS name, committed_at AS "appliedAt"
       FROM academic_imports
       WHERE user_id = $1 AND status = 'committed'
       ORDER BY document_type, committed_at DESC, import_id DESC
@@ -37,38 +34,47 @@ export class AcademicsStore implements OnModuleDestroy {
     return Object.fromEntries(rows.map(({ kind, name, appliedAt }) => [kind, { name: academicFileName(name), appliedAt }]));
   }
 
-  async save(userId: string, documents: AcademicDocument[]) {
+  async uploadVersion(userId: string): Promise<number> {
+    const { rows } = await this.database.query<{ version: number }>(
+      'SELECT student_data_version AS version FROM app_users WHERE id = $1', [userId]);
+    if (!rows.length) throw new UnauthorizedException('로그인이 필요합니다.');
+    return rows[0].version;
+  }
+
+  async save(userId: string, documents: AcademicDocument[], expectedVersion?: number) {
     const batchId = randomUUID();
     const client = await this.database.connect();
+    let connectionError: Error | undefined;
     const semesters = new Map<string, number>();
     let saved = 0;
     const imports = [];
     try {
       await client.query('BEGIN');
       // Serialize concurrent imports for this account, including snapshot replacement.
-      await client.query('SELECT id FROM app_users WHERE id = $1 FOR UPDATE', [userId]);
+      const user = await client.query<{ version: number }>(
+        'SELECT student_data_version AS version FROM app_users WHERE id = $1 FOR UPDATE', [userId]);
+      if (!user.rows.length) throw new UnauthorizedException('로그인이 필요합니다.');
+      if (expectedVersion !== undefined && user.rows[0].version !== expectedVersion) {
+        throw new ConflictException({ code: 'ACADEMIC_DATA_CHANGED', message: '학생 정보가 변경되거나 삭제되었습니다. 다시 확인해 주세요.' });
+      }
       for (const document of documents) {
         const validationSummary = buildValidationSummary(document.type, document.records);
         const result = await client.query<{ import_id: string }>(
           `INSERT INTO academic_imports
              (user_id, batch_id, document_type, file_name, file_hash, parser_version, status, committed_at, validation_summary)
            VALUES ($1, $2, $3, $4, $5, '1', 'committed', now(), $6::jsonb) RETURNING import_id`,
-          [userId, batchId, document.type, document.name, document.hash, JSON.stringify(validationSummary)],
+          [userId, batchId, document.type, document.type === 'transcript' ? 'transcript.xlsx' : 'enrollment-confirmation.pdf', document.hash, JSON.stringify(validationSummary)],
         );
         imports.push({ importId: result.rows[0].import_id, validationSummary });
-        for (const record of document.records) {
+        const matches = await matchCourses(client, document.records);
+        for (const [position, record] of document.records.entries()) {
+          const match = matches[position];
           const key = `${record.year}/${record.termCode}`;
-          let semesterId = semesters.get(key);
-          if (semesterId === undefined) {
-            const semester = await client.query<{ semester_id: number }>(
-              'SELECT semester_id FROM semesters WHERE year = $1 AND term_code = $2',
-              [record.year, record.termCode],
-            );
-            semesterId = semester.rows[0]?.semester_id;
-            if (semesterId === undefined) throw new UnprocessableEntityException(`DB에 등록되지 않은 학기입니다. (${key})`);
-            semesters.set(key, semesterId);
+          if (!match || match.semesterId === null) {
+            throw new UnprocessableEntityException(`DB에 등록되지 않은 학기입니다. (${key})`);
           }
-          saved += await this.saveRecord(client, userId, semesterId, result.rows[0].import_id, record);
+          semesters.set(key, match.semesterId);
+          saved += await this.saveRecord(client, userId, match.semesterId, result.rows[0].import_id, record, match);
         }
         if (document.type === 'enrollment_confirmation') {
           if (document.displayName) {
@@ -103,15 +109,14 @@ export class AcademicsStore implements OnModuleDestroy {
       await client.query('COMMIT');
       return { batchId, parsed: documents.reduce((count, document) => count + document.records.length, 0), saved, imports };
     } catch (error) {
-      await client.query('ROLLBACK');
+      connectionError = await rollbackClient(client);
       throw error;
     } finally {
-      client.release();
+      client.release(connectionError);
     }
   }
 
-  private async saveRecord(client: PoolClient, userId: string, semesterId: number, importId: string, row: ParsedCourseRecord) {
-    const match = await matchCourse(client, semesterId, row);
+  private async saveRecord(client: PoolClient, userId: string, semesterId: number, importId: string, row: ParsedCourseRecord, match: CourseMatch) {
     const result = await client.query(
       `INSERT INTO student_course_records AS existing
          (user_id, semester_id, course_id, section_id, match_status, course_number_snapshot,
@@ -142,7 +147,7 @@ export class AcademicsStore implements OnModuleDestroy {
        WHERE existing.status <> 'completed' OR EXCLUDED.status = 'completed'`,
       [userId, semesterId, match.courseId, match.sectionId, match.status, row.courseNumber,
         row.courseName, row.sectionNumber, row.credits, row.category, row.grade, row.gradePoint,
-        row.status, importId, JSON.stringify(row.source), row.retake, row.retakeReference,
+        row.status, importId, JSON.stringify({ documentType: row.source.documentType, row: row.source.row, page: row.source.page }), row.retake, row.retakeReference,
         row.source.documentType === 'transcript' ? row.gradeValid ?? null : null],
     );
     return result.rowCount ?? 0;

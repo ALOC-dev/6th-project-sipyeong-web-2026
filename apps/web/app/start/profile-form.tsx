@@ -122,7 +122,7 @@ export function ProfileForm({ profile, departments, busy, stale, editing, onSave
                 <option key={index} value={index + 1}>{Math.floor(index / 2) + 1}학년 {index % 2 + 1}학기</option>
               ))}
             </select>
-            <span className={styles.hint}>휴학 없이 8학기를 마치는 기준으로 졸업 예정 시기를 계산해요.</span>
+            <span className={styles.hint}>휴학 기간을 제외한 현재 재학 학기를 선택해 주세요. 앞으로 추가 휴학 없이 8학기를 마치는 기준으로 계산해요.</span>
             {graduation && <span className={styles.hint}>졸업 예정 {formatGraduationPeriod(graduation)}</span>}
           </div>
           {departmentId === "34" && <details className={styles.guide}>

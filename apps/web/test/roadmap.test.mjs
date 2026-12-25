@@ -11,10 +11,50 @@ load.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(re
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 },
 }).outputText, file);
 const { additionProblem, creditsOf, evaluatePlan, recommend, requirementPlans, validateRecommendedPlan } = load('../app/plan-data.ts');
+const { estimateGraduationFromSemester, getStudyYearPeriod, getRemainingSemesterCount } = load('../app/profile-model.ts');
+const { calculatePeriodProgress } = load('../app/graduation-progress.ts');
+const { formatRequirementValue, requirementLabel } = load('../app/home-data.ts');
 if (previous) load.extensions['.ts'] = previous;
 else delete load.extensions['.ts'];
 
 const terms = ['2027-1', '2027-2'];
+
+test('GPA requirement values always show two decimals and retain the server status', () => {
+  assert.equal(formatRequirementValue(2, 'gpa'), '2.00');
+  assert.equal(formatRequirementValue(0, 'gpa'), '0.00');
+  assert.equal(formatRequirementValue(2.5, 'gpa'), '2.50');
+  assert.equal(formatRequirementValue(null, 'gpa'), '—');
+  assert.equal(formatRequirementValue(130, 'credits'), '130');
+  assert.equal(requirementLabel({
+    unit: 'gpa', status: 'unmet', currentValue: 2, requiredValue: 2, remaining: null,
+  }), '미충족');
+});
+
+test('an odd-semester leave shifts the study year and graduation by one regular term', () => {
+  const now = new Date('2026-12-01T00:00:00+09:00');
+  const current = { year: 2026, termCode: '20' };
+  const fifth = getStudyYearPeriod(current, 5);
+  const sixth = getStudyYearPeriod(current, 6);
+  assert.deepEqual(fifth, { start: '2026-09-01', end: '2027-08-31' });
+  assert.deepEqual(sixth, { start: '2026-03-01', end: '2027-02-28' });
+  assert.ok(calculatePeriodProgress(fifth.start, '2027-09-01', now.getTime()) <
+    calculatePeriodProgress(sixth.start, '2027-03-01', now.getTime()));
+  const delayed = estimateGraduationFromSemester(5, now);
+  const regular = estimateGraduationFromSemester(6, now);
+  assert.deepEqual(delayed, { graduationYear: 2028, graduationMonth: 8 });
+  assert.deepEqual(regular, { graduationYear: 2028, graduationMonth: 2 });
+  assert.equal(getRemainingSemesterCount('2026-2', delayed.graduationYear, delayed.graduationMonth), 4);
+  assert.equal(getRemainingSemesterCount('2026-2', regular.graduationYear, regular.graduationMonth), 3);
+});
+
+test('study years follow enrollment parity through spring, winter and leap years', () => {
+  assert.deepEqual(getStudyYearPeriod({ year: 2027, termCode: '10' }, 6),
+    { start: '2026-09-01', end: '2027-08-31' });
+  assert.deepEqual(getStudyYearPeriod({ year: 2027, termCode: '10' }, 5),
+    { start: '2027-03-01', end: '2028-02-29' });
+  assert.deepEqual(estimateGraduationFromSemester(5, new Date('2027-02-01T00:00:00+09:00')),
+    { graduationYear: 2028, graduationMonth: 8 });
+});
 
 test('course addition rejects cross-semester custom duplicates and the semester credit cap', () => {
   const data = roadmap([], []);

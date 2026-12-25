@@ -1,9 +1,10 @@
+const { DatabaseService } = require('../dist/database/database.service');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFile } = require('node:fs/promises');
 const { PGlite } = require('@electric-sql/pglite');
-const { StudentInfoStore } = require('../dist/student-info/student-info.store');
-const { parseLanguageScores, parseVolunteerHours } = require('../dist/student-info/student-info.dto');
+const { ProfileStore: StudentInfoStore } = require('../dist/profile/profile.store');
+const { parseLanguageScores, parseVolunteerHours } = require('../dist/profile/student-info.dto');
 
 test('student input validates missing, numeric, grade and zero values', () => {
   assert.equal(parseVolunteerHours({ volunteerHours: 0 }), 0);
@@ -25,8 +26,8 @@ test('student inputs replace scores and update only authenticated profile', asyn
   for (const migration of ['001_auth', '002_academic_records', '003_graduation_requirements', '004_course_prerequisites', '005_profile_registration']) {
     await db.exec(await readFile(`prisma/migrations/${migration}/migration.sql`, 'utf8'));
   }
-  const store = new StudentInfoStore();
-  await store.onModuleDestroy();
+  const store = new StudentInfoStore(new DatabaseService());
+  await store.database.end();
   store.database = { query: db.query.bind(db), connect: async () => ({ query: db.query.bind(db), release() {} }) };
   const users = (await db.query("INSERT INTO app_users(kakao_id) VALUES ('one'),('two') RETURNING id")).rows;
   const user = users[0].id;

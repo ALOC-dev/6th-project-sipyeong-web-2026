@@ -76,7 +76,7 @@ Figma에는 계정·프로필, 수강 기록·과목·학기·업로드, 졸업�
 - ERD·제약: apps/api/prisma/migrations/001_auth ~ 010_graduation_credit_recognition
 - API: apps/api/src/{auth,profile,academics,grades,overview,student-info}
 - 원자적 업로드·갱신: apps/api/src/academics/academics.store.ts
-- 졸업요건 계산: apps/api/src/overview/overview.calculator.ts
+- 졸업요건 계산: apps/api/src/graduation/graduation.calculator.ts
 - 플래너 계산: apps/web/app/grade-plan-provider.tsx 및 grades/grade-utils.ts
 - API 계약: docs/kakao-auth.md, profile-registration.md, academic-upload.md, grades-query.md
 

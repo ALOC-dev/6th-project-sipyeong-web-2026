@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const { PGlite } = require('@electric-sql/pglite');
 const { NestFactory } = require('@nestjs/core');
 const { AppModule } = require('../dist/app.module');
-const { AuthStore } = require('../dist/auth/store');
+const { AuthStore } = require('../dist/auth/auth.store');
 const { ProfileStore } = require('../dist/profile/profile.store');
 
 test('Kakao signup, profile persistence across sign-ins, state replay and session logout', async (t) => {
@@ -27,7 +27,7 @@ test('Kakao signup, profile persistence across sign-ins, state replay and sessio
   const query = database.query.bind(database);
   await store.database.end();
   store.database = { query, end: async () => {} };
-  await profileStore.database.end();
+  if (!profileStore.database.ended) await profileStore.database.end();
   profileStore.database = {
     query,
     end: async () => {},

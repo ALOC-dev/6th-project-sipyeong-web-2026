@@ -1,17 +1,14 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { rollbackClient } from '../common/transaction';
+import { DatabaseService } from '../database/database.service';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { Pool } from 'pg';
 
 export const secret = () => randomBytes(32).toString('base64url');
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 @Injectable()
-export class AuthStore implements OnModuleDestroy {
-  protected readonly database = new Pool({ connectionString: process.env.DATABASE_URL });
-
-  async onModuleDestroy() {
-    await this.database.end();
-  }
+export class AuthStore {
+  constructor(protected readonly database: DatabaseService) {}
 
   async saveAttempt(state: string, verifier: string, returnTo: string) {
     await this.database.query(
@@ -64,4 +61,30 @@ export class AuthStore implements OnModuleDestroy {
   async logout(token: string) {
     await this.database.query('DELETE FROM auth_sessions WHERE token_hash = $1', [hash(token)]);
   }
+
+  async deletePersonalData(userId: string, account: boolean) {
+    const client = await this.database.connect();
+    let connectionError: Error | undefined;
+    try {
+      await client.query('BEGIN');
+      const user = await client.query('SELECT id FROM app_users WHERE id = $1 FOR UPDATE', [userId]);
+      if (!user.rows.length) throw new UnauthorizedException('로그인이 필요합니다.');
+      await client.query('DELETE FROM student_course_records WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM academic_imports WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM student_language_scores WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM student_profiles WHERE user_id = $1', [userId]);
+      if (account) {
+        await client.query('DELETE FROM app_users WHERE id = $1', [userId]);
+      } else {
+        await client.query('UPDATE app_users SET student_data_version = student_data_version + 1 WHERE id = $1', [userId]);
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      connectionError = await rollbackClient(client);
+      throw error;
+    } finally {
+      client.release(connectionError);
+    }
+  }
+
 }

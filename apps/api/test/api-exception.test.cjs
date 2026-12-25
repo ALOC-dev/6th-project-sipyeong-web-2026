@@ -40,4 +40,8 @@ test('AppModule provides consistent error responses without exposing server erro
   const failure = check(internal, 500, 'INTERNAL_SERVER_ERROR');
   assert.ok(!JSON.stringify(failure).includes(internal.message));
   assert.ok(log.mock.calls[0].arguments[0].includes(failure.meta.requestId));
+  for (const code of ['40001', '40P01', '55P03', '57014', '53300', '57P01', '08006']) {
+    check(Object.assign(new Error('private SQL parameters'), { code }), 503, 'SERVICE_UNAVAILABLE');
+  }
+  assert.ok(!JSON.stringify(log.mock.calls.map(call => call.arguments)).includes('private SQL parameters'));
 });

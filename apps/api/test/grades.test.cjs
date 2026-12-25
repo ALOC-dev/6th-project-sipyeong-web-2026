@@ -5,7 +5,7 @@ const { PGlite } = require('@electric-sql/pglite');
 const { NestFactory } = require('@nestjs/core');
 const { AppModule } = require('../dist/app.module');
 const { AcademicsStore } = require('../dist/academics/academics.store');
-const { AuthStore } = require('../dist/auth/store');
+const { AuthStore } = require('../dist/auth/auth.store');
 const { GradesStore } = require('../dist/grades/grades.store');
 
 test('grades persist validity and aggregate all matching records for the signed-in account', async (t) => {
@@ -31,7 +31,7 @@ test('grades persist validity and aggregate all matching records for the signed-
   const db = { query, end: async () => {}, connect: async () => ({ query, release: () => {} }) };
   for (const store of [AuthStore, AcademicsStore, GradesStore]) {
     const provider = app.get(store);
-    await provider.database.end();
+    if (!provider.database.ended) await provider.database.end();
     provider.database = db;
   }
   const auth = app.get(AuthStore);
