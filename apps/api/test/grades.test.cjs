@@ -7,9 +7,11 @@ const { AppModule } = require('../dist/app.module');
 const { AcademicsStore } = require('../dist/academics/academics.store');
 const { AuthStore } = require('../dist/auth/auth.store');
 const { GradesStore } = require('../dist/grades/grades.store');
+const { GraduationStore } = require('../dist/graduation/graduation.store');
 
 test('grades persist validity and aggregate all matching records for the signed-in account', async (t) => {
   process.env.DATABASE_URL = 'postgresql://test@localhost/test';
+  process.env.WEB_ORIGIN = 'http://localhost:3001';
   const database = new PGlite();
   const migrations = 'prisma/migrations';
   const migrationDirs = (await readdir(migrations, { withFileTypes: true })).filter(entry => entry.isDirectory());
@@ -29,7 +31,7 @@ test('grades persist validity and aggregate all matching records for the signed-
   });
   const query = database.query.bind(database);
   const db = { query, end: async () => {}, connect: async () => ({ query, release: () => {} }) };
-  for (const store of [AuthStore, AcademicsStore, GradesStore]) {
+  for (const store of [AuthStore, AcademicsStore, GradesStore, GraduationStore]) {
     const provider = app.get(store);
     if (!provider.database.ended) await provider.database.end();
     provider.database = db;
@@ -105,6 +107,123 @@ test('grades persist validity and aggregate all matching records for the signed-
   assert.equal(major.earnedCredits, 3);
   assert.equal(major.gpa, 2.7);
   assert.equal(major.byCategory.length, 2);
+
+  // Synthetic low thresholds exercise graduation changes independently of the
+  // real department curriculum; never insert these fixtures in production.
+  await database.query('INSERT INTO student_profiles(user_id,department_id,admission_year) VALUES ($1,34,2024)', [userId]);
+  const { rows: [requirementSet] } = await database.query(
+    "INSERT INTO graduation_requirement_sets(department_id,admission_year_from,source_ref) VALUES (34,2024,'simulation test') RETURNING requirement_set_id");
+  await database.query("INSERT INTO graduation_requirements(requirement_set_id,rule_code,rule_type,title,min_credits) VALUES ($1,'test_total','total_credits','테스트 총 학점',7)", [requirementSet.requirement_set_id]);
+
+  const optionsResponse = await get('simulations/options');
+  assert.equal(optionsResponse.status, 200, await optionsResponse.clone().text());
+  assert.equal(optionsResponse.headers.get('cache-control'), 'private, no-store');
+  const options = (await optionsResponse.json()).data;
+  assert.equal(options.basis.studentDataVersion, summary.basis.studentDataVersion);
+  const find = code => options.items.find(item => item.courseCode === code);
+  assert.equal(find('A-MAJOR').retake.eligible, false);
+  assert.equal(find('A-MAJOR').waiver.reason, 'REQUIRED_COURSE');
+  assert.equal(find('B-FAIL').retake.eligible, true);
+  assert.equal(find('C-GENERAL').waiver.potentiallyEligible, true);
+  const csrfToken = (await auth.session(token)).csrfToken;
+  const post = (body, session = token, csrf = csrfToken) => fetch(base + 'simulations', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: process.env.WEB_ORIGIN,
+      ...(session && { Cookie: 'sipyeong_session=' + session }), 'X-CSRF-Token': csrf }, body: JSON.stringify(body),
+  });
+  const scenario = { expectedStudentDataVersion: options.basis.studentDataVersion,
+    retakes: [{ recordId: find('B-FAIL').recordId, expectedGrade: 'A+' }],
+    waivers: [{ recordId: find('C-GENERAL').recordId }],
+    additions: [{ credits: 3, expectedGrade: 'B0', category: 'GENERAL' }] };
+  assert.equal((await post(scenario, null)).status, 401);
+  assert.equal((await post(scenario, token, 'wrong')).status, 403);
+  assert.equal((await post({ ...scenario, expectedStudentDataVersion: scenario.expectedStudentDataVersion + 1 })).status, 409);
+  const projection = await post(scenario);
+  assert.equal(projection.status, 200);
+  assert.equal(projection.headers.get('cache-control'), 'private, no-store');
+  const simulated = (await projection.json()).data;
+  assert.equal(simulated.before.gpa, 2.75);
+  assert.equal(simulated.after.gpa, 3.94);
+  assert.equal(simulated.after.earnedCredits, 9);
+  assert.deepEqual(simulated.after.gpaBasis, { gpaCredits: 8, gradePoints: 31.5 });
+  assert.equal(simulated.after.majorGpa, 4.5);
+  assert.equal(simulated.waivedCredits, 1);
+  assert.ok(simulated.warnings.some(w => w.code === 'WAIVER_POLICY_UNVERIFIED'));
+  const impact = simulated.graduationImpact;
+  assert.equal(impact.coverage, 'PARTIAL');
+  assert.equal(impact.omittedManualAdditions, 1);
+  assert.equal(impact.before.recognizedCredits, 5);
+  assert.equal(impact.after.recognizedCredits, 6);
+  assert.equal(impact.after.remainingCredits, 1);
+  assert.equal(impact.waiverCheck, 'AT_RISK');
+  assert.deepEqual(impact.waiverRiskRuleCodes, ['test_total']);
+  assert.equal(impact.officialEligibilityVerified, false);
+  assert.ok(simulated.warnings.some(w => w.code === 'WAIVER_GRADUATION_RISK'));
+  assert.ok(simulated.warnings.some(w => w.code === 'MANUAL_ADDITIONS_EXCLUDED_FROM_GRADUATION'));
+  const unchanged = (await (await get('summary')).json()).data;
+  assert.deepEqual(unchanged, summary, 'simulation must not mutate records or version');
+  const otherOptions = (await (await get('simulations/options', otherToken)).json()).data;
+  const privateRecord = otherOptions.items.find(item => item.courseCode === 'PRIVATE');
+  const foreign = await post({ expectedStudentDataVersion: scenario.expectedStudentDataVersion,
+    retakes: [{ recordId: privateRecord.recordId, expectedGrade: 'A+' }] });
+  assert.equal(foreign.status, 422);
+  const manual = await post({ mode: 'MANUAL', additions: [{ credits: 3, expectedGrade: 'A0' }, { credits: 1, expectedGrade: 'F0' }] });
+  assert.equal(manual.status, 200);
+  const manualData = (await manual.json()).data;
+  assert.equal(manualData.after.gpa, 3);
+  assert.equal(manualData.graduationImpact, null);
+
+  const prediction = (body, session = token, csrf = csrfToken) => fetch(base + 'predictions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: process.env.WEB_ORIGIN,
+      ...(session && { Cookie: 'sipyeong_session=' + session }), 'X-CSRF-Token': csrf }, body: JSON.stringify(body),
+  });
+  const predictionBody = { mode: 'PRECISE', midterm: { maxScore: 100, myScore: 70, scores: [95, 80, 70, 70, 60] } };
+  assert.equal((await prediction(predictionBody, null)).status, 401);
+  assert.equal((await prediction(predictionBody, token, 'wrong')).status, 403);
+  // Calculation should not query or write student course records.
+  gradeStore.read = () => { throw new Error('prediction must not load academic records'); };
+  try {
+    const predictionResponse = await prediction(predictionBody);
+    assert.equal(predictionResponse.status, 200);
+    assert.equal(predictionResponse.headers.get('cache-control'), 'private, no-store');
+    const predictionData = (await predictionResponse.json()).data;
+    assert.equal(predictionData.position.rank, 3);
+    assert.equal(predictionData.position.tiedCount, 2);
+    assert.equal(predictionData.persisted, false);
+    assert.equal((await prediction({ mode: 'PRECISE', midterm: { ...predictionBody.midterm, scores: 'name 70' } })).status, 400);
+  } finally {
+    gradeStore.read = readGrades;
+  }
+  assert.deepEqual((await (await get('summary')).json()).data, summary);
+
+  // Exercise the actual frontend shared HTTP client against this Nest/PGlite
+  // server; emulate the browser's same-origin cookie and Origin headers.
+  const ts = require('typescript');
+  const oldLoader = require.extensions['.ts'];
+  require.extensions['.ts'] = (module, file) => module._compile(ts.transpileModule(
+    require('node:fs').readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2023 } },
+  ).outputText, file);
+  let frontend;
+  try { frontend = require('../../web/app/api-client.ts'); }
+  finally { if (oldLoader) require.extensions['.ts'] = oldLoader; else delete require.extensions['.ts']; }
+  const realFetch = global.fetch;
+  const origin = await app.getUrl();
+  global.fetch = (path, options) => {
+    const headers = new Headers(options?.headers);
+    headers.set('Cookie', 'sipyeong_session=' + token);
+    headers.set('Origin', process.env.WEB_ORIGIN);
+    return realFetch(new URL(path, origin), { ...options, headers });
+  };
+  try {
+    const { data: frontendOptions } = await frontend.api('grades/simulations/options');
+    assert.equal(frontendOptions.basis.studentDataVersion, scenario.expectedStudentDataVersion);
+    const { data: frontendResult } = await frontend.change('grades/simulations', 'POST', scenario);
+    assert.equal(frontendResult.graduationImpact.waiverCheck, 'AT_RISK');
+    await assert.rejects(frontend.change('grades/simulations', 'POST', { ...scenario,
+      expectedStudentDataVersion: scenario.expectedStudentDataVersion + 1 }), frontend.isStale);
+    const { data: frontendPrediction } = await frontend.change('grades/predictions', 'POST', predictionBody);
+    assert.equal(frontendPrediction.position.rank, 3);
+    assert.equal(frontendPrediction.position.rankType, 'OBSERVED');
+  } finally { global.fetch = realFetch; }
 
   const latest = (await (await get('semesters')).json()).data.items;
   assert.deepEqual(latest.map(item => item.semester.semesterId), [semester(2024, '20'), semester(2024, '10')]);
