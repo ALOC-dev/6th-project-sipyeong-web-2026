@@ -15,6 +15,7 @@ export interface GradeRow {
   grade: string | null;
   gradePoint: number | null;
   gradeValid: boolean | null;
+  retake: boolean | null;
   status: 'completed' | 'enrolled' | 'withdrawn';
   documentType: 'transcript' | 'enrollment_confirmation';
 }
