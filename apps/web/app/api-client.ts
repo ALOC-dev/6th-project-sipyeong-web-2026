@@ -19,7 +19,7 @@ export function requiresLogin(error: unknown) {
 }
 
 export function isStale(error: unknown) {
-  return error instanceof ApiError && ["CURSOR_STALE", "REVISION_CONFLICT"].includes(error.code ?? "");
+  return error instanceof ApiError && ["CURSOR_STALE", "REVISION_CONFLICT", "STUDENT_DATA_CHANGED"].includes(error.code ?? "");
 }
 
 export function errorMessage(error: unknown) {
