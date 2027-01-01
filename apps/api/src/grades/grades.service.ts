@@ -10,6 +10,12 @@ import type { CategoryFilter } from './grade-category';
 import type { GradeRow, SemesterRow } from './grade.types';
 import { currentSubmissionTerm } from '../common/academic-term';
 import { GradesStore } from './grades.store';
+import { parseGradeScenario } from './grade-scenario-input';
+import { calculateScenario, runScenario, scenarioOptions } from './grade-scenario';
+import { GraduationService } from '../graduation/graduation.service';
+import { calculateGraduationImpact, graduationWaiverRestriction, verifyScenarioSnapshot } from './grade-scenario-graduation';
+import { parseGradePrediction } from './grade-prediction-input';
+import { predictGrade } from './grade-prediction';
 
 function categoryFilter(value: unknown): CategoryFilter | null {
   if (value === undefined) return null;
@@ -77,7 +83,39 @@ function paginate<T>(items: T[], { limit, cursor }: ReturnType<typeof pagination
 
 @Injectable()
 export class GradesService {
-  constructor(private readonly store: GradesStore) {}
+  constructor(private readonly store: GradesStore, private readonly graduation: GraduationService) {}
+
+  prediction(raw: unknown) {
+    // Pure, request-scoped computation. Do not store or log pasted class scores.
+    return envelope(predictGrade(parseGradePrediction(raw)));
+  }
+
+  async simulationOptions(userId: string) {
+    const snapshot = await this.store.read(userId, null);
+    const graduation = await this.graduation.load(userId);
+    verifyScenarioSnapshot(snapshot.studentDataVersion, snapshot.rows, graduation);
+    return envelope({ basis: basis(snapshot.studentDataVersion), ...scenarioOptions(snapshot.rows, graduationWaiverRestriction(graduation)) });
+  }
+
+  async simulation(userId: string, raw: unknown) {
+    const input = parseGradeScenario(raw);
+    if (input.mode === 'MANUAL') return envelope({ basis: null, ...calculateScenario([], input), graduationImpact: null });
+    const snapshot = await this.store.read(userId, null);
+    if (snapshot.studentDataVersion !== input.expectedStudentDataVersion) {
+      throw new ConflictException({ code: 'STUDENT_DATA_CHANGED', message: '성적 데이터가 변경되었습니다. 다시 조회해 주세요.' });
+    }
+    const graduation = await this.graduation.load(userId);
+    verifyScenarioSnapshot(snapshot.studentDataVersion, snapshot.rows, graduation);
+    const restrict = graduationWaiverRestriction(graduation);
+    const { result, projectedRows } = runScenario(snapshot.rows, input, restrict);
+    const withoutWaivers = input.waivers.length ? runScenario(snapshot.rows, { ...input, waivers: [] }, restrict).projectedRows : undefined;
+    const graduationImpact = calculateGraduationImpact(graduation, currentSubmissionTerm(), projectedRows, input.waivers.length > 0, withoutWaivers);
+    if (graduationImpact.waiverCheck === 'AT_RISK') result.warnings.push({ code: 'WAIVER_GRADUATION_RISK',
+      message: '학점취소로 충족한 졸업요건을 놓치거나 부족분이 늘어납니다. 실제 신청이 제한될 수 있습니다.', relatedIds: input.waivers.map(item => item.recordId) });
+    if (graduationImpact.omittedManualAdditions > 0) result.warnings.push({ code: 'MANUAL_ADDITIONS_EXCLUDED_FROM_GRADUATION',
+      message: '과목 식별 정보가 없는 직접 추가 과목은 졸업요건 계산에서 제외했습니다.', relatedIds: [] });
+    return envelope({ basis: basis(snapshot.studentDataVersion), ...result, graduationImpact });
+  }
 
   async summary(userId: string, queryCategory: unknown) {
     const filter = categoryFilter(queryCategory);

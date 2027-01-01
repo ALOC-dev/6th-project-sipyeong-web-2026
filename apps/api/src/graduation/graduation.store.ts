@@ -13,6 +13,9 @@ export class GraduationStore {
     let connectionError: Error | undefined;
     try {
       await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const studentDataVersion = (await client.query<{ student_data_version: number }>(
+        'SELECT student_data_version FROM app_users WHERE id = $1', [userId],
+      )).rows[0]?.student_data_version;
       const profile = (await client.query(
         `SELECT p.*, d.department_name FROM student_profiles p
          JOIN departments d USING (department_id) WHERE user_id = $1`, [userId],
@@ -49,7 +52,7 @@ export class GraduationStore {
         [sets[0].requirement_set_id],
       )).rows : [];
       await client.query('COMMIT');
-      return { profile, records, languages, sets, requirements, creditPolicy };
+      return { profile, records, languages, sets, requirements, creditPolicy, studentDataVersion };
     } catch (error) {
       connectionError = await rollbackClient(client);
       throw error;

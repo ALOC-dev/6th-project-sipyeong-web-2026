@@ -15,6 +15,7 @@ export interface Requirement {
   options: { exam_type: string; min_score: string | null; accepted_grade: string | null }[];
 }
 export interface GraduationInput {
+  studentDataVersion?: number;
   creditPolicy?: { max_liberal_credits: string; source_url: string } | null;
   profile: { department_id: number; department_name: string; admission_year: number;
     student_no: string | null; enrolled_semesters: number | null; academic_status: string | null;

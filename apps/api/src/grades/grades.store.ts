@@ -24,7 +24,7 @@ export class GradesStore {
                   'recordId', r.record_id::text, 'courseId', r.course_id::text,
                   'courseCode', r.course_number_snapshot, 'courseName', r.course_name_snapshot,
                   'categoryLabel', r.category_snapshot, 'credits', r.credits, 'grade', r.grade,
-                  'gradePoint', r.grade_point, 'gradeValid', r.grade_valid, 'status', r.status,
+                  'gradePoint', r.grade_point, 'gradeValid', r.grade_valid, 'retake', r.retake, 'status', r.status,
                   'documentType', i.document_type,
                   'semester', json_build_object('semesterId', s.semester_id::text, 'year', s.year, 'termCode', s.term_code)
                 ) ORDER BY s.year DESC,
